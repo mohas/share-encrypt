@@ -102,7 +102,7 @@ const server = serve({
 
           console.log(`Received chunk ${chunkIndex + 1}/${totalChunks} for ${fileId}`);
 
-          return Response.json({ success: true, received: tracker.receivedChunks.size });
+          return Response.json({ success: true, received: tracker.receivedChunks.size, size: chunkFile.size });
         } catch (err) {
           console.error("Upload chunk error:", err);
           return new Response("Internal server error", { status: 500 });
@@ -121,12 +121,11 @@ const server = serve({
           const saltBlob = formData.get("salt");
           const originalFileName = formData.get("originalFileName")?.toString();
           const totalChunksStr = formData.get("totalChunks")?.toString();
-          const segmentSizesStr = formData.get("segmentSizes")?.toString();
-
-          if (!segmentSizesStr) {
-            return new Response("Missing segmentSizes", { status: 400 });
-          }
-          const segmentSizes: number[] = JSON.parse(segmentSizesStr);
+          // const segmentSizesStr = formData.get("segmentSizes")?.toString() ?? '[]';
+          // if (!segmentSizesStr) {
+          //   return new Response("Missing segmentSizes", { status: 400 });
+          // }
+          const segmentSizes: number[] = [];//JSON.parse(segmentSizesStr);
 
           if (!fileId || !saltBlob || !(saltBlob instanceof Blob) || !totalChunksStr) {
             return new Response("Missing required fields", { status: 400 });
@@ -218,7 +217,7 @@ const server = serve({
         const metaPath = `${UPLOAD_DIR}/${fileId}_metadata.json`;
 
         console.log(`searching for`, encryptedPath, metaPath)
-        
+
         const encryptedFile = Bun.file(encryptedPath);
         if (!(await encryptedFile.exists())) {
           return new Response("File not found", { status: 404 });
@@ -231,7 +230,7 @@ const server = serve({
 
         try {
           const meta = await metaFile.json();
-          const segmentSizes: number[] = meta.segmentSizes;
+          const segmentSizes: number[] = []//meta.segmentSizes;
           const originalFileName = meta.originalFileName || "decrypted-file";
 
           // Read entire encrypted file (salt + concatenated encrypted segments)
@@ -243,6 +242,16 @@ const server = serve({
           const salt = encryptedData.slice(0, 16);
           const ciphertext = encryptedData.slice(16);
           const key = await deriveKey(password, salt);
+
+          // console.log("Metadata:", meta);
+          // console.log("segmentSizes length:", segmentSizes.length);
+          // console.log("ciphertext length:", ciphertext.length);
+
+          // 67108892 is our encryption chunk size which is fixed on the client side
+          for (let i = 0; i < Math.floor(ciphertext.byteLength / 67108892); i++) {
+            segmentSizes.push(67108892)
+          }
+          if (ciphertext.byteLength % 67108892 > 0) segmentSizes.push(ciphertext.byteLength % 67108892)
 
           // Stream decryption segment by segment
           const stream = new ReadableStream({
@@ -303,36 +312,15 @@ const server = serve({
       });
     },
 
-    // Example API endpoints (kept from original)
-    "/api/hello": {
-      async GET(req) {
-        return Response.json({
-          message: "Hello, world!",
-          method: "GET",
-        });
-      },
-      async PUT(req) {
-        return Response.json({
-          message: "Hello, world!",
-          method: "PUT",
-        });
-      },
-    },
-
-    "/api/hello/:name": async (req) => {
-      const name = req.params.name;
-      return Response.json({
-        message: `Hello, ${name}!`,
-      });
-    },
   },
 
   development: process.env.NODE_ENV !== "production" && {
     hmr: true,
     console: true,
   },
-});
+  
+  port: process.env.PORT || 3000,
 
-console.log(`Server running at ${server.url}`);
+});
 
 console.log(`🚀 Server running at ${server.url}`);

@@ -26,6 +26,11 @@ interface UploadState {
 
 const button_style = "bg-[#fbf0df] text-[#1a1a1a] border-0 px-5 py-1.5 rounded-lg font-bold transition-all duration-100 hover:bg-[#f3d5a3] hover:-translate-y-px cursor-pointer whitespace-nowrap"
 const input_style = "w-full flex-1 bg-transparent border-1 text-[#fbf0df] font-mono text-base py-1.5 px-2 outline-none focus:text-white placeholder-[#fbf0df]/40"
+
+function generateSixDigitString() {
+  return Math.floor(100000 + Math.random() * 900000).toString();
+}
+
 /**
  * FileEncryptUploader Component
  *
@@ -49,7 +54,6 @@ const FileEncryptUploader: React.FC = () => {
     uploadedChunkCount: 0,
     totalUploadChunks: 0,
   });
-  const [encryptedSegmentSizes, setEncryptedSegmentSizes] = useState<number[]>([]);
 
   // --- Refs ---
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -86,7 +90,7 @@ const FileEncryptUploader: React.FC = () => {
     return crypto.subtle.deriveKey(
       {
         name: 'PBKDF2',
-        salt,
+        salt: salt as BufferSource,
         iterations: PBKDF2_ITERATIONS,
         hash: 'SHA-256',
       },
@@ -203,14 +207,15 @@ const FileEncryptUploader: React.FC = () => {
 
   }
   const startUpload = async () => {
-    const { file, password } = state;
-    if (!file || !password) {
-      setState((prev) => ({ ...prev, status: 'لطفا یک فایل انتخاب کرده و یک رمز مشخص کنید' }));
+    const { file } = state;
+    if (!file) {
+      setState((prev) => ({ ...prev, status: 'لطفا یک فایل انتخاب کنید' }));
       return;
     }
 
+    const password = generateSixDigitString();
+
     // Reset state for a new upload
-    setEncryptedSegmentSizes([]);
     setState((prev) => ({
       ...prev,
       isProcessing: true,
@@ -223,7 +228,6 @@ const FileEncryptUploader: React.FC = () => {
     // Create a fresh AbortController
     abortControllerRef.current = new AbortController();
     const signal = abortControllerRef.current.signal;
-
     try {
       // 1. Derive a single AES key from the password (using a random salt)
       const salt = crypto.getRandomValues(new Uint8Array(16));
@@ -259,7 +263,6 @@ const FileEncryptUploader: React.FC = () => {
         // Encrypt this 64 MiB chunk
         const encryptedChunk = await encryptChunk(key, plainChunk);
         const encryptedSize = encryptedChunk.byteLength; // IV (12) + ciphertext (incl. tag)
-        setEncryptedSegmentSizes(prev => [...prev, encryptedSize]);
 
         // Split the encrypted chunk into 4 MiB upload chunks
         const uploadChunks: ArrayBuffer[] = [];
@@ -275,7 +278,7 @@ const FileEncryptUploader: React.FC = () => {
           await uploadChunk(chunk, uploadChunkIndex, totalUploadChunks, fileId, signal);
 
           uploadChunkIndex++;
-          uploadedBytes += plainChunk.byteLength; // Approximate for progress (can be more precise)
+          uploadedBytes += chunk.byteLength; // Approximate for progress (can be more precise)
           const percent = Math.min((uploadedBytes / file.size) * 100, 100);
           setState((prev) => ({
             ...prev,
@@ -294,7 +297,6 @@ const FileEncryptUploader: React.FC = () => {
         metadataForm.append('salt', new Blob([salt]));
         metadataForm.append('originalFileName', file.name);
         metadataForm.append('totalChunks', totalUploadChunks.toString());
-        metadataForm.append('segmentSizes', JSON.stringify(encryptedSegmentSizes));
 
         const response = await fetch('/upload-complete', {
           method: 'POST',
@@ -307,7 +309,7 @@ const FileEncryptUploader: React.FC = () => {
 
         setState((prev) => ({
           ...prev,
-          status: 'تمام!',
+          status: `فایل آپلود شد برای دانلود این اعداد را در کادر زیر وارد کنید: ${password}`,
           progress: 100,
         }));
       } else {
@@ -356,9 +358,6 @@ const FileEncryptUploader: React.FC = () => {
     setState((prev) => ({ ...prev, file: files?.[0] || null }));
   };
 
-  const handlePasswordChange = (e: ChangeEvent<HTMLInputElement>) => {
-    setState((prev) => ({ ...prev, password: e.target.value }));
-  };
   const handlePassword2Change = (e: ChangeEvent<HTMLInputElement>) => {
     setState((prev) => ({ ...prev, password2: e.target.value }));
   };
@@ -391,23 +390,6 @@ const FileEncryptUploader: React.FC = () => {
         )}
       </div>
 
-      <div style={{ marginBottom: '1.5rem' }}>
-        <label className="block">
-          2- یک رمز وارد کنید
-          <input
-            type="password"
-            value={password}
-            onChange={handlePasswordChange}
-            disabled={isProcessing}
-            placeholder="مثلا: پاورقی"
-            className={input_style}
-          />
-        </label>
-        <small style={{ color: '#ccc' }}>
-          به این رمز برای دریافت فایل نیاز هست
-        </small>
-      </div>
-
       {isProcessing && (
         <div style={{ marginBottom: '1.5rem' }}>
           <progress value={progress} max="100" style={{ width: '100%', height: '20px' }} />
@@ -427,7 +409,7 @@ const FileEncryptUploader: React.FC = () => {
       <div style={{ display: 'flex', gap: '1rem' }}>
         {!isProcessing ? (
           <>
-            <button onClick={startUpload} disabled={!file || !password} className={button_style}>
+            <button onClick={startUpload} disabled={!file} className={button_style}>
               رمز نگاری و آپلود
             </button>
             <button onClick={resetForm} className={button_style}>شروع دوباره</button>

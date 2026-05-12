@@ -5,8 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "bun --hot src/index.ts",
-    "start": "NODE_ENV=production bun src/index.ts",
-    "build": "bun run build.ts"
+    "start": "NODE_ENV=production ./dist/server.exe",
+    "build": "bun run build.ts",
+    "compile": "bun build --compile ./dist/index.ts --outfile ./dist/server --target bun-linux-x64-baseline"
   },
   "dependencies": {
     "bun-plugin-tailwind": "^0.1.2",
